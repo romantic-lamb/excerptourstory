@@ -2356,6 +2356,9 @@ function parseChat(text){
   let items = [];
   if (text.startsWith('[')) { try { const a = JSON.parse(text); if (Array.isArray(a)) items = a; } catch (e) {} }
   if (!items.length) for (const line of text.split(/\r?\n/)) { const t = line.trim(); if (!t) continue; try { items.push(JSON.parse(t)); } catch (e) {} }
+  return toMsgs(items);
+}
+function toMsgs(items){
   const msgs = [];
   for (const it of items){
     if (!it || typeof it !== 'object' || typeof it.mes !== 'string') continue;
@@ -2384,8 +2387,12 @@ async function loadChatFile(file){
     toast(`${file.name}을(를) 붙여넣기 창에 열었어요. 나눌 방법을 확인하고 ‘칸 만들기’를 누르세요.`);
     return;
   }
+  showChatMsgs(`${file.name} · 메시지 ${fileMsgs.length}개`);
+}
+/* fileMsgs is filled: list them in the picker dialog, optionally with some rows already picked */
+function showChatMsgs(label, pre){
   picked.clear(); lastPick = null;
-  $('#fileName').textContent = `${file.name} · 메시지 ${fileMsgs.length}개`;
+  $('#fileName').textContent = label;
   $('#search').value = ''; $('#rangeFrom').value = ''; $('#rangeTo').value = '';
   $('#rangeFrom').max = $('#rangeTo').max = fileMsgs.length - 1;
   $('#msgList').innerHTML = fileMsgs.map(m => `<li class="row${m.isUser ? ' user' : ''}" data-i="${m.i}"><label class="rowmain" for="m${m.i}"><input type="checkbox" class="pick" id="m${m.i}">
@@ -2393,9 +2400,51 @@ async function loadChatFile(file){
 <span class="snip"><span>${esc(plain(m.mes).slice(0, 170) || '(빈 메시지)')}</span></span></label></li>`).join('');
   rows = [...$('#msgList').children];
   $('#fileBody').hidden = false;
+  for (const i of pre || []) setPick(i, true);
+  if (pre && pre.length) lastPick = pre[pre.length - 1];
   updatePicked();
   if ($('#pasteDlg').open) $('#pasteDlg').close();
   if (!$('#fileDlg').open) $('#fileDlg').showModal();
+  if (pre && pre.length && rows[pre[0]]) rows[pre[0]].scrollIntoView({block: 'center'});
+}
+
+/* ---------- receive a chat from the DreamLand extension ----------
+   Two ways in, both stay inside the browser:
+   · #dl=<deflate-raw + base64url JSON> in the address (the hash never reaches a server)
+   · #dl=wait: the page that opened this one sends it with postMessage after we say we're ready
+   Payload: {v: 1, title, msgs: [{name, is_user, mes, send_date}], pick: [indexes]} */
+async function inflateB64(b64){
+  const bin = atob(b64.replace(/-/g, '+').replace(/_/g, '/'));
+  const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Response(stream).text();
+}
+function takeIncoming(data){
+  if (!data || !Array.isArray(data.msgs)) { toast('받은 채팅을 읽지 못했어요.'); return; }
+  try { fileMsgs = toMsgs(data.msgs); }
+  catch (e) { toast('받은 채팅에 가져올 메시지가 없어요.'); return; }
+  const pre = (Array.isArray(data.pick) ? data.pick : []).map(Number).filter(i => i >= 0 && i < fileMsgs.length).sort((a, b) => a - b);
+  const t = String(data.title || '').trim();
+  showChatMsgs(`드림랜드${t ? ` · ${t}` : ''} · 메시지 ${fileMsgs.length}개`, pre);
+  toast(pre.length ? `드림랜드에서 받았어요. 고른 메시지 ${pre.length}개에 표시해 뒀어요.` : '드림랜드에서 받았어요. 가져올 메시지를 골라 주세요.');
+}
+function receiveFromDreamland(){
+  const m = location.hash.match(/^#dl=(.+)$/);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname + location.search);   // don't keep the chat in the address bar or history
+  if (m[1] !== 'wait'){
+    inflateB64(m[1]).then(t => takeIncoming(JSON.parse(t))).catch(e => { console.warn(e); toast('주소에 담긴 채팅을 풀지 못했어요. 드림랜드에서 다시 보내 주세요.'); });
+    return;
+  }
+  const from = window.opener;
+  if (!from) { toast('드림랜드 창을 찾지 못했어요. 드림랜드 확장에서 ‘파일로 내려받기’로 받은 뒤 ‘채팅 파일에서 가져오기’로 열어 주세요.'); return; }
+  let got = false;
+  window.addEventListener('message', e => {
+    if (got || e.source !== from || !e.data || e.data.type !== 'excerpt:chat') return;
+    got = true; takeIncoming(e.data.payload);
+  });
+  from.postMessage({type: 'excerpt:ready'}, '*');   // carries nothing; the chat comes back only to this window
+  setTimeout(() => { if (!got) toast('드림랜드에서 채팅이 오지 않았어요. 드림랜드 확장에서 다시 보내 주세요.'); }, 10000);
 }
 function setPick(i, on){ const r = rows[i]; if (!r) return; if (on) picked.add(i); else picked.delete(i); r.classList.toggle('sel', on); r.querySelector('.pick').checked = on; }
 function updatePicked(){ $('#fileCount').textContent = fileMsgs.length ? `${picked.size}개 고름 / 전체 ${fileMsgs.length}` : ''; $('#fileGo').disabled = !picked.size; }
@@ -2748,6 +2797,7 @@ if (draft && Array.isArray(draft.blocks) && draft.blocks.length && Array.isArray
 } else loadSample();
 refreshAll();
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+receiveFromDreamland();
 })();
 </script>
 </body>
