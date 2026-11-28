@@ -2411,8 +2411,30 @@ function showChatMsgs(label, pre){
 /* ---------- receive a chat from the DreamLand extension ----------
    The DL-excerpt extension shows this page inside DreamLand (in an iframe). When we're inside a frame we tell the
    parent we're ready, and it sends the chat with postMessage — again each time the user sends another one.
-   Payload: {v: 1, title, msgs: [{name, is_user, mes, send_date}], pick: [indexes]} */
+   Payload: {v: 1, title, msgs: [{name, is_user, mes, send_date}], pick: [indexes]} — opens the message picker
+            {v: 1, add: [{name, is_user, mes}]} — text selected in DreamLand, added straight in as boxes */
+/* snippets the user selected in DreamLand go straight in as boxes, split into dialogue and narration like a chat file */
+function addSnippets(list){
+  const items = list.filter(it => it && typeof it.mes === 'string' && it.mes.trim());
+  if (!items.length) return;
+  pushUndo();
+  clearForOwnWork();
+  blocks = blocks.filter(b => b.type !== 'text' || b.text.trim());
+  const how = $('#fileSplit').checked ? splitHow() : 'none';
+  let n = 0;
+  for (const it of items){
+    const sp = it.name ? speakerByName(String(it.name), !!it.is_user).id : '';
+    for (const p of piecesToBlocks(it.mes, sp, how, false)){ blocks.push({id: uid(), type: 'text', sp: p.sp, text: p.text}); n++; }
+  }
+  if (!head.title){ const them = speakers.find(s => s.side === 'l'); if (them) head.title = them.name; }
+  refreshAll(); saveDraftSoon();
+  const last = blocks[blocks.length - 1];
+  const el = last && document.querySelector(`[data-id="${last.id}"]`);
+  if (el && el.scrollIntoView) el.scrollIntoView({block: 'nearest'});
+  toast(`드림랜드에서 고른 글을 ${n}칸으로 넣었어요.`);
+}
 function takeIncoming(data){
+  if (data && Array.isArray(data.add)) { addSnippets(data.add); return; }
   if (!data || !Array.isArray(data.msgs)) { toast('받은 채팅을 읽지 못했어요.'); return; }
   try { fileMsgs = toMsgs(data.msgs); }
   catch (e) { toast('받은 채팅에 가져올 메시지가 없어요.'); return; }
