@@ -24,7 +24,7 @@ AI 채팅(SillyTavern, 그 밖의 채팅 플랫폼)을 붙여 넣고 다듬어 *
 
 ## 드림랜드에서 바로 보내기
 
-드림랜드 확장 [발췌기 연결(DL-excerpt)](https://github.com/romantic-lamb/DL-excerpt)을 쓰면 보고 있는 채팅을 발췌기로 바로 보낼 수 있습니다.
+드림랜드 확장 [발췌기 연결(DL-excerpt)](https://github.com/romantic-lamb/DL-excerpt)을 쓰면 드림랜드 화면 안에서 발췌기를 열고 보고 있는 채팅을 바로 넣을 수 있습니다.
 
 ## 내 깃허브에서 열기 (GitHub Pages)
 
